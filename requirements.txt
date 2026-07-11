@@ -1,0 +1,11 @@
+# The game engine, opponent, CLI demo, and bot-policy evaluation/data-gen
+# scripts use ONLY the Python standard library. Nothing below is required
+# to run othello_env/{game,opponent,rendering,parsing,rewards,loop,bot_policy}.py
+# or `python scripts/play_cli.py`.
+#
+# Install the rest only for the pieces that need them:
+
+openai>=1.0            # othello_env/llm_policy.py, i.e. --policy openai in the scripts
+verifiers>=0.1.8        # othello_env/verifiers_env.py -- RL training/eval (needs Python 3.11+)
+datasets>=3.0.0          # dataset construction inside verifiers_env.py
+pytest>=7.0               # optional: run tests/ with `pytest` instead of `python -m unittest`
