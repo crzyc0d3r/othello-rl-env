@@ -1,4 +1,4 @@
-# Othello RL Environment
+# Othello reinforcement learning environment
 
 A complete Othello (Reversi) implementation wired up as a reinforcement-learning
 environment: an LLM plays Black against a deterministic built-in opponent, and four
@@ -6,6 +6,8 @@ reward signals score how well it played. The RL environment is built with
 [Verifiers](https://github.com/PrimeIntellect-ai/verifiers), an open-source framework
 for defining LLM RL environments, and is modeled on its Lightning AI Studio template,
 [*Build a Custom RL Environment*](https://lightning.ai/lightning-ai/templates/build-a-custom-rl-environment).
+
+[Run the project](#running-it) · [Code map](#code-map)
 
 ## Why this exists
 
@@ -29,53 +31,7 @@ live API, or another model, and the same shape (`parse -> validate -> apply -> r
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    subgraph Core["othello_env -- zero dependencies"]
-        game["game.py<br/>board, legal moves, flips"]
-        opp["opponent.py<br/>random / minimax White"]
-        render["rendering.py<br/>board to/from text"]
-        parse["parsing.py<br/>think/move tags to row,col"]
-        rewards["rewards.py<br/>win / piece adv / format / penalty"]
-        loop["loop.py<br/>play_game shared engine"]
-        game --> loop
-        opp --> loop
-        render --> loop
-        parse --> loop
-        loop --> rewards
-    end
-
-    bot["bot_policy.py<br/>BotPolicy, no LLM"]
-    llm["llm_policy.py<br/>OpenAIPolicy"]
-    api["Lightning AI / vLLM /<br/>any OpenAI-compatible endpoint"]
-
-    cli["scripts/play_cli.py"]
-    ev["scripts/evaluate.py"]
-    gen["scripts/generate_data.py"]
-
-    loop --> cli
-    loop --> ev
-    loop --> gen
-
-    bot --> cli
-    bot --> ev
-    bot --> gen
-    llm --> ev
-    llm --> gen
-    llm --> api
-
-    subgraph RL["verifiers_env.py -- requires the verifiers package"]
-        venv["OthelloEnv MultiTurnEnv subclass<br/>+ load_environment"]
-    end
-    game --> venv
-    opp --> venv
-    render --> venv
-    parse --> venv
-    rewards --> venv
-    train["prime eval / prime rl / vf-eval<br/>external, via verifiers"]
-    venv --> train
-    train --> api
-```
+![Othello reinforcement learning environment · Architecture and data flow](docs/architecture.svg)
 
 Everything in `othello_env/` except `verifiers_env.py` is plain, dependency-free
 Python: you can run the game, the built-in opponent, and every script with nothing
@@ -86,18 +42,18 @@ logic into the `verifiers` training/eval framework.
 
 | File | Responsibility |
 |---|---|
-| `othello_env/game.py` | Board representation, legal-move generation, disc-flipping, terminal/winner detection, algebraic notation ("e3") <-> (row, col), and `GameState` (the mutable single-game container). |
-| `othello_env/opponent.py` | The built-in White engine: `random` (uniform legal move) or `minimax` (depth-3 alpha-beta search over corner control, static positional weight, and mobility). A seeded `randomness` parameter controls how often it ignores the search and plays randomly instead, so a fixed seed always reproduces the same game. |
-| `othello_env/rendering.py` | Converts board state to the plain-text observation the model reads (`render_state`) and back (`parse_board`) -- text is the only channel between the environment and the model. Also owns `SYSTEM_PROMPT`, which specifies the `<think>...</think><move>...</move>` reply format. |
-| `othello_env/parsing.py` | Extracts the last `<move>` tag from a raw model reply and converts it to a `(row, col)`; checks whether a reply is "well-formatted" (has both a `<think>` block and a parseable move). |
-| `othello_env/rewards.py` | The four reward signals -- `win_reward`, `piece_advantage_reward`, `format_compliance_reward`, `invalid_move_penalty` -- plus their weighted `combined_reward`. Pure functions over a small `GameRecord`, independent of any RL framework. |
-| `othello_env/loop.py` | `play_game(policy, opponent)`: plays one full game between any Black `Policy` (a `messages -> str` callable) and a White `Opponent`, producing a transcript and a `GameRecord`. Shared by the CLI, the evaluator, and the data generator so all three run identical rules. |
-| `othello_env/bot_policy.py` | `BotPolicy`: a non-LLM `Policy` that reads the board straight out of the rendered text (exactly what a model would see) and picks a move via `opponent.py`'s search. Used for offline smoke-testing and as a zero-setup demo/baseline. |
-| `othello_env/llm_policy.py` | `OpenAIPolicy`: a `Policy` backed by any OpenAI-compatible `chat.completions` endpoint (Lightning AI's hosted inference, a local vLLM server, or api.openai.com). Only `base_url`/`model` change between providers. |
-| `othello_env/verifiers_env.py` | `OthelloEnv(vf.MultiTurnEnv)` and `load_environment()` -- the actual `verifiers` RL environment: validates/applies each move via `env_response`, drives the White reply, and scores finished games with a `Rubric` built from `rewards.py`. Requires `pip install verifiers` (Python 3.11+); every other module above has zero dependencies. |
-| `scripts/play_cli.py` | Play from the terminal against the built-in engine, or run `--auto` for a no-input minimax-vs-minimax demo. |
-| `scripts/evaluate.py` | Runs N games with a chosen Black policy (`random` / `minimax` / `openai`) against a chosen White difficulty and prints a per-game + aggregate results table (mirrors the article's `prime eval` step). |
-| `scripts/generate_data.py` | Self-play data generation: plays N games and writes the full transcripts to JSONL, filtered to wins/draws by default (so you don't train on your strongest player's own mistakes). |
+| [`othello_env/game.py`](othello_env/game.py) | Board representation, legal-move generation, disc-flipping, terminal/winner detection, algebraic notation ("e3") <-> (row, col), and `GameState` (the mutable single-game container). |
+| [`othello_env/opponent.py`](othello_env/opponent.py) | The built-in White engine: `random` (uniform legal move) or `minimax` (depth-3 alpha-beta search over corner control, static positional weight, and mobility). A seeded `randomness` parameter controls how often it ignores the search and plays randomly instead, so a fixed seed always reproduces the same game. |
+| [`othello_env/rendering.py`](othello_env/rendering.py) | Converts board state to the plain-text observation the model reads (`render_state`) and back (`parse_board`) -- text is the only channel between the environment and the model. Also owns `SYSTEM_PROMPT`, which specifies the `<think>...</think><move>...</move>` reply format. |
+| [`othello_env/parsing.py`](othello_env/parsing.py) | Extracts the last `<move>` tag from a raw model reply and converts it to a `(row, col)`; checks whether a reply is "well-formatted" (has both a `<think>` block and a parseable move). |
+| [`othello_env/rewards.py`](othello_env/rewards.py) | The four reward signals -- `win_reward`, `piece_advantage_reward`, `format_compliance_reward`, `invalid_move_penalty` -- plus their weighted `combined_reward`. Pure functions over a small `GameRecord`, independent of any RL framework. |
+| [`othello_env/loop.py`](othello_env/loop.py) | `play_game(policy, opponent)`: plays one full game between any Black `Policy` (a `messages -> str` callable) and a White `Opponent`, producing a transcript and a `GameRecord`. Shared by the CLI, the evaluator, and the data generator so all three run identical rules. |
+| [`othello_env/bot_policy.py`](othello_env/bot_policy.py) | `BotPolicy`: a non-LLM `Policy` that reads the board straight out of the rendered text (exactly what a model would see) and picks a move via `opponent.py`'s search. Used for offline smoke-testing and as a zero-setup demo/baseline. |
+| [`othello_env/llm_policy.py`](othello_env/llm_policy.py) | `OpenAIPolicy`: a `Policy` backed by any OpenAI-compatible `chat.completions` endpoint (Lightning AI's hosted inference, a local vLLM server, or api.openai.com). Only `base_url`/`model` change between providers. |
+| [`othello_env/verifiers_env.py`](othello_env/verifiers_env.py) | `OthelloEnv(vf.MultiTurnEnv)` and `load_environment()` -- the actual `verifiers` RL environment: validates/applies each move via `env_response`, drives the White reply, and scores finished games with a `Rubric` built from `rewards.py`. Requires `pip install verifiers` (Python 3.11+); every other module above has zero dependencies. |
+| [`scripts/play_cli.py`](scripts/play_cli.py) | Play from the terminal against the built-in engine, or run `--auto` for a no-input minimax-vs-minimax demo. |
+| [`scripts/evaluate.py`](scripts/evaluate.py) | Runs N games with a chosen Black policy (`random` / `minimax` / `openai`) against a chosen White difficulty and prints a per-game + aggregate results table (mirrors the article's `prime eval` step). |
+| [`scripts/generate_data.py`](scripts/generate_data.py) | Self-play data generation: plays N games and writes the full transcripts to JSONL, filtered to wins/draws by default (so you don't train on your strongest player's own mistakes). |
 | `tests/` | Unit tests for the rules engine, the opponent's search and determinism, reward math, the render/parse round-trip, and the shared game loop. No dependencies beyond the standard library. |
 
 ## Running it
